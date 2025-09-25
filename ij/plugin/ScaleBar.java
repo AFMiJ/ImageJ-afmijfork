@@ -25,6 +25,7 @@ public class ScaleBar implements PlugIn {
 	
 	private static final ScaleBarConfiguration sConfig = new ScaleBarConfiguration();
 	private ScaleBarConfiguration config = new ScaleBarConfiguration(sConfig);
+	private ScaleBarConfiguration restoreConfig = new ScaleBarConfiguration();
 
 	ImagePlus imp;
 	ArrayList<Roi> previousScaleBar;
@@ -53,6 +54,7 @@ public class ScaleBar implements PlugIn {
 			return;
 		}
 		// Snapshot before anything, so we can revert if the user cancels the action.
+		restoreConfig=getSettings(imp);
 		imp.getProcessor().snapshot();
 		saveAndDeleteOverlayScaleBar();
 
@@ -61,11 +63,22 @@ public class ScaleBar implements PlugIn {
 
 		if (dialog.wasCanceled()) {
 			removeScalebar();
-			restoreOverlayScaleBar();
+			if (restoreConfig!= null ){ // if restoring parameters exist, use them instead of the ROI restoring method
+				config=restoreConfig;
+				updateScalebar(!config.labelAll);
+			} else {
+				restoreOverlayScaleBar();
+			}
 			return;
 		} else if (dialog.wasOKed()) {
-			if (!IJ.isMacro())
+			if (!IJ.isMacro()) {
 				persistConfiguration();
+			} else {
+				boolean isMacroPersistent=Prefs.get("scalebar.macroPersistent", false);
+				if (isMacroPersistent) {
+					persistConfiguration();
+				}
+			}
 			updateScalebar(!config.labelAll);
 		} else				//user has pressed 'remove scale bar'
 			removeScalebar();
@@ -94,6 +107,7 @@ public class ScaleBar implements PlugIn {
 			overlay.remove(SCALE_BAR);
 			imp.draw();
 		}
+		removeSettings();
 	}
 
 	/** Saves the current scale bar previously drawn as an overlay by this plugin,
@@ -228,9 +242,14 @@ public class ScaleBar implements PlugIn {
 		if (currentROIExists)
 			config.location = locations[AT_SELECTION];
 		if (IJ.isMacro()) {
-			config = new ScaleBarConfiguration();
-			config.boldText = false;
-			config.useOverlay = false;
+			boolean isMacroPersistent=Prefs.get("scalebar.macroPersistent", false);
+			if (!isMacroPersistent) {
+				config = new ScaleBarConfiguration();
+				config.boldText = Prefs.get("scalebar.boldText", false);
+				config.useOverlay = Prefs.get("scalebar.useOverlay", false);
+				config.fontSize = (int) Prefs.get("scalebar.fontSize", ScaleBarConfiguration.staticDefaultFontSize);
+				config.barThicknessInPixels = (int) Prefs.get("scalebar.thickness", ScaleBarConfiguration.defaultBarHeight);
+			}
 		}
 		Calibration cal = imp.getCalibration();
 		if (config.showHorizontal && (config.hBarWidth <= 5*cal.pixelWidth || config.hBarWidth > cal.pixelWidth*imp.getWidth()) ||
@@ -609,6 +628,70 @@ public class ScaleBar implements PlugIn {
 				imp.setStack(stack);
 			}
 		}
+		storeSettings(); // store scale bar settings to hidden image properties
+	}
+
+	private void storeSettings() {
+		imp.setProp("hidden.scalebar.hBarWidth",config.hBarWidth);
+		imp.setProp("hidden.scalebar.vBarHeight",config.vBarHeight);
+		imp.setProp("hidden.scalebar.barThicknessInPixels",config.barThicknessInPixels);
+		imp.setProp("hidden.scalebar.fontSize",config.fontSize);
+		imp.setProp("hidden.scalebar.color",config.color);
+		imp.setProp("hidden.scalebar.bcolor",config.bcolor);
+		imp.setProp("hidden.scalebar.location",config.location);
+		imp.setProp("hidden.scalebar.showHorizontal",String.valueOf(config.showHorizontal));
+		imp.setProp("hidden.scalebar.showVertical",String.valueOf(config.showVertical));
+		imp.setProp("hidden.scalebar.boldText",String.valueOf(config.boldText));
+		imp.setProp("hidden.scalebar.hideText",String.valueOf(config.hideText));
+		imp.setProp("hidden.scalebar.serifFont",String.valueOf(config.serifFont));
+		imp.setProp("hidden.scalebar.useOverlay",String.valueOf(config.useOverlay));
+		imp.setProp("hidden.scalebar.labelAllSlices",String.valueOf(config.labelAll));
+	}
+
+	private ScaleBarConfiguration getSettings(ImagePlus impImage){
+		boolean error=false;
+		ScaleBarConfiguration tempConfig = new ScaleBarConfiguration();
+		try {
+			// ---- numeric fields ----
+			tempConfig.hBarWidth=Double.parseDouble(impImage.getProp("hidden.scalebar.hBarWidth"));
+			tempConfig.vBarHeight=Double.parseDouble(impImage.getProp("hidden.scalebar.vBarHeight"));
+			tempConfig.barThicknessInPixels=Integer.parseInt(impImage.getProp("hidden.scalebar.barThicknessInPixels"));
+			tempConfig.fontSize=Integer.parseInt(impImage.getProp("hidden.scalebar.fontSize"));
+			// ---- choices ----
+			tempConfig.color=impImage.getProp("hidden.scalebar.color");
+			tempConfig.bcolor=impImage.getProp("hidden.scalebar.bcolor");
+			tempConfig.location=impImage.getProp("hidden.scalebar.location");
+			// ---- checkboxes ----
+			tempConfig.showHorizontal=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.showHorizontal"));
+			tempConfig.showVertical=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.showVertical"));
+			tempConfig.boldText=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.boldText"));
+			tempConfig.hideText=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.hideText"));
+			tempConfig.serifFont=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.serifFont"));
+			tempConfig.useOverlay=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.useOverlay"));
+			tempConfig.labelAll=Boolean.parseBoolean(impImage.getProp("hidden.scalebar.labelAllSlices"));
+		}
+		catch (Exception ex) {
+			error=true;
+			tempConfig=null;
+		}
+	return tempConfig;
+	}
+
+	private void removeSettings() {
+		imp.setProp("hidden.scalebar.hBarWidth",null);
+		imp.setProp("hidden.scalebar.vBarHeight",null);
+		imp.setProp("hidden.scalebar.barThicknessInPixels",null);
+		imp.setProp("hidden.scalebar.fontSize",null);
+		imp.setProp("hidden.scalebar.color",null);
+		imp.setProp("hidden.scalebar.bcolor",null);
+		imp.setProp("hidden.scalebar.location",null);
+		imp.setProp("hidden.scalebar.showHorizontal",null);
+		imp.setProp("hidden.scalebar.showVertical",null);
+		imp.setProp("hidden.scalebar.boldText",null);
+		imp.setProp("hidden.scalebar.hideText",null);
+		imp.setProp("hidden.scalebar.serifFont",null);
+		imp.setProp("hidden.scalebar.useOverlay",null);
+		imp.setProp("hidden.scalebar.labelAllSlices",null);
 	}
 
 	void drawOverlayOnProcessor(Overlay overlay, ImageProcessor processor) {
@@ -658,6 +741,23 @@ public class ScaleBar implements PlugIn {
 
 		BarDialog(String hUnits, String vUnits, boolean multipleSlices) {
 			super("Scale Bar");
+			int[] imageList = WindowManager.getIDList();
+			String imageTitles [] = new String[imageList.length];
+			imageTitles[0]="None";
+			int j=1;
+			for (int i=0;i<imageList.length;i++){
+				if (imageList[i]!=imp.getID()) { // do not add the active image to the list
+					ImagePlus simp=WindowManager.getImage(imageList[i]);
+					String testProp=simp.getProp("hidden.scalebar.color"); // check if the image has scalebar related properties
+					if (testProp != null) {
+						// add the image to the list,adding its ID to the title string to uniquely identify the image, even if titles are the same
+						imageTitles[j]= "["+imageList[i]+"] "+WindowManager.getImage(imageList[i]).getTitle();
+						j++;
+					}
+				}
+			}
+			// build the array with valid image titles
+			String [] filteredImageTitles=Arrays.copyOf(imageTitles, j);
 			if (config.hDigits>7) config.hDigits=4;
 			if (config.vDigits>7) config.vDigits=4;
 			addNumericField("Width in "+hUnits+": ", config.hBarWidth, config.hDigits);
@@ -667,6 +767,8 @@ public class ScaleBar implements PlugIn {
 			addChoice("Color: ", colors, config.color);
 			addChoice("Background: ", bcolors, config.bcolor);
 			addChoice("Location: ", locations, config.location);
+			addChoice("Load settings from: ",filteredImageTitles,"None");
+			addButton("Load settings", this);
 			checkboxStates[0] = config.showHorizontal; checkboxStates[1] = config.showVertical;
 			checkboxStates[2] = config.boldText; checkboxStates[3] = config.hideText;
 			checkboxStates[4] = config.serifFont; checkboxStates[5] = config.useOverlay;
@@ -685,7 +787,7 @@ public class ScaleBar implements PlugIn {
 		}
    } //BarDialog inner class
 
-	class BarDialogListener implements DialogListener {
+	class BarDialogListener implements DialogListener{
 
 		boolean multipleSlices;
 
@@ -696,6 +798,13 @@ public class ScaleBar implements PlugIn {
 
 		@Override
 		public boolean dialogItemChanged(GenericDialog gd, AWTEvent e) {
+			String event;
+			boolean loadButton;
+			if (e!=null) {
+				event=e.toString();
+			} else {
+				event="";
+			}
 			config.hBarWidth = gd.getNextNumber();
 			config.vBarHeight = gd.getNextNumber();
 			config.barThicknessInPixels = (int)gd.getNextNumber();
@@ -706,6 +815,7 @@ public class ScaleBar implements PlugIn {
 				config.location = gd.getNextChoice(); //disables smart recording
 			else
 				config.location = locations[gd.getNextChoiceIndex()];
+			String uniqueSourceTitle=gd.getNextChoice();
 			config.showHorizontal = gd.getNextBoolean();
 			config.showVertical = gd.getNextBoolean();
 			config.boldText = gd.getNextBoolean();
@@ -735,8 +845,51 @@ public class ScaleBar implements PlugIn {
 				String heightString = ((TextField) numericFields.elementAt(1)).getText();
 				config.vDigits = Utils.getDigits(heightString);
 			}
+			loadButton=(event.lastIndexOf("cmd=Load settings")>0);
+			if (loadButton && !uniqueSourceTitle.equals("None")) { // a source window was selected
+				// try to retrieve info from image properties
+				updateDialog(gd,uniqueSourceTitle);
+			}
 			updateScalebar(true);
 			return true;
+		}
+		private void updateDialog(GenericDialog gd, String sourceTitle) {
+			boolean error=false;
+			int imageid;
+			ImagePlus simp=null;
+			Vector numericFields = gd.getNumericFields();
+			Vector dialogChoices=gd.getChoices();
+			Vector dialogCheckBoxes=gd.getCheckboxes();
+			try { // try to get the imge ID from the unique title string
+				imageid=Integer.valueOf(sourceTitle.split(" ")[0].replaceFirst("\\[","").replaceFirst("\\]",""));
+				simp=WindowManager.getImage(imageid);
+			}
+			catch (Exception ex) {
+				error=true;
+			}
+			ScaleBarConfiguration tempConf=getSettings (simp);
+			try {
+				// ---- numeric fields (skip bar width and height) ----
+				((TextField)numericFields.elementAt(2)).setText(String.valueOf(tempConf.barThicknessInPixels));
+				((TextField)numericFields.elementAt(3)).setText(String.valueOf(tempConf.fontSize));
+				// ---- choices ----
+				((Choice)dialogChoices.elementAt(0)).select(tempConf.color);
+				((Choice)dialogChoices.elementAt(1)).select(tempConf.bcolor);
+				((Choice)dialogChoices.elementAt(2)).select(tempConf.location);
+				// ---- checkboxes ----
+				((Checkbox)dialogCheckBoxes.elementAt(0)).setState(tempConf.showHorizontal);
+				((Checkbox)dialogCheckBoxes.elementAt(1)).setState(tempConf.showVertical);
+				((Checkbox)dialogCheckBoxes.elementAt(2)).setState(tempConf.boldText);
+				((Checkbox)dialogCheckBoxes.elementAt(3)).setState(tempConf.hideText);
+				((Checkbox)dialogCheckBoxes.elementAt(4)).setState(tempConf.serifFont);
+				((Checkbox)dialogCheckBoxes.elementAt(5)).setState(tempConf.useOverlay);
+				if (multipleSlices ) {
+					((Checkbox)dialogCheckBoxes.elementAt(6)).setState(tempConf.labelAll);
+				}
+			}
+			catch (Exception ex) {
+				error=true;
+			}
 		}
 	}
 
@@ -765,6 +918,7 @@ public class ScaleBar implements PlugIn {
 		boolean serifFont;
 		boolean useOverlay;
 		int fontSize;
+		static int staticDefaultFontSize=14;
 		boolean labelAll;
 
 		/**
@@ -783,7 +937,7 @@ public class ScaleBar implements PlugIn {
 			this.hideText = false;
 			this.serifFont = false;
 			this.useOverlay = true;
-			this.fontSize = 14;
+			this.fontSize = staticDefaultFontSize; // now default value is defined using a static variable
 			this.labelAll = false;
 		}
 
